@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0b0d">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<title>Калькулятор</title>
+</head>
+<body>
+<style>
+  /* Layout: dark one-screen calculator with a free-solutions counter under the title; when the limit is spent, "=" slides up a dark paywall sheet over a dimmed screen. Single dark look, mint accent, by design. */
+  :root {
+    color-scheme: dark;
+    --bg: #0a0b0d;
+    --fg: #f3f5f4;
+    --muted: #8b9490;
+    --key: #1b1d1f;
+    --key-fn: #34383b;
+    --accent: #34d399;
+    --on-accent: #03241a;
+    --warn: #ff7a6b;
+    --pill: #15181a;
+    --sheet: #111416;
+    --font: -apple-system, "SF Pro Display", "Helvetica Neue", Roboto, "Segoe UI", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font);
+    overflow: hidden;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 12px;
+  }
+  .app { height: 100%; display: flex; flex-direction: column; max-width: 480px; margin: 0 auto; }
+  .top { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 6px;
+    font-size: 12px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+  .quota { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; background: var(--pill);
+    font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
+  .quota b { color: var(--fg); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .quota::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .quota.empty::before { background: var(--warn); }
+  .quota.empty b { color: var(--warn); }
+  .display { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end;
+    align-items: flex-end; padding: 12px 8px; overflow-wrap: anywhere; text-align: right; }
+  .expr { font-size: 20px; color: var(--muted); min-height: 26px; font-variant-numeric: tabular-nums; }
+  .result { font-size: clamp(40px, 13vw, 64px); font-weight: 300; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding-top: 8px; }
+  .k { height: clamp(56px, 10vh, 72px); border: 0; border-radius: 999px; font: inherit; font-size: 28px;
+    color: var(--fg); background: var(--key); cursor: pointer; }
+  .k:active { filter: brightness(1.5); }
+  .k:focus-visible, .sheet button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .k.op { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .k.fn { background: var(--key-fn); }
+  .k.zero { grid-column: span 2; text-align: left; padding-left: 30px; }
+
+  .overlay { position: fixed; inset: 0; display: none; align-items: flex-end; justify-content: center; z-index: 20;
+    background: rgba(4, 5, 7, .78); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    padding: 16px max(10px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px)); }
+  .overlay.show { display: flex; }
+  .sheet { position: relative; width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; background: var(--sheet);
+    border-radius: 28px; padding: 14px 20px 18px; text-align: center;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, .09), 0 -12px 44px rgba(0, 0, 0, .6);
+    animation: rise .32s cubic-bezier(.2, .9, .3, 1); }
+  @keyframes rise { from { transform: translateY(40%); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
+  .grab { width: 38px; height: 5px; border-radius: 3px; background: #34383b; margin: 0 auto 12px; }
+  .x { position: absolute; top: 14px; right: 14px; width: 30px; height: 30px; border: 0; border-radius: 50%;
+    background: #23272a; color: var(--muted); display: grid; place-items: center; cursor: pointer; padding: 0; }
+  .pay { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: var(--pill); border: 1px solid var(--accent);
+    font-size: 13px; line-height: 1.4; color: var(--fg); }
+  .pay b { color: var(--accent); }
+  .pay[hidden] { display: none; }
+  .brand { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--fg); }
+  .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .price { margin-top: 14px; font-size: clamp(46px, 15vw, 62px); font-weight: 800; line-height: 1; letter-spacing: -.02em;
+    color: #effff8; text-shadow: 0 0 22px rgba(52, 211, 153, .35); font-variant-numeric: tabular-nums; }
+  .per { margin-top: 4px; font-size: 13px; color: var(--muted); }
+  .lead { margin: 12px 0 14px; font-size: 13px; line-height: 1.45; color: #c4cbc8; text-wrap: balance; }
+  .feats { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 12px; text-align: left; }
+  .feats li { display: flex; align-items: center; gap: 12px; font-size: 13px; font-weight: 600; line-height: 1.3; }
+  .feats .ico { width: 18px; height: 18px; color: var(--accent); }
+  .cta { width: 100%; border: 0; border-radius: 14px; padding: 15px 12px; background: var(--accent); color: var(--on-accent);
+    font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .cta:active { filter: brightness(.9); }
+  .restore { display: block; width: 100%; margin-top: 10px; border: 0; background: none; color: var(--muted);
+    font: inherit; font-size: 12px; padding: 6px; cursor: pointer; }
+  .adtag { display: inline-block; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+    border: 1px solid #34383b; border-radius: 5px; padding: 2px 6px; }
+  .overlay.ad { align-items: stretch; z-index: 30; padding: 0; background: var(--sheet); }
+  .adclose { position: absolute; z-index: 1; top: max(14px, env(safe-area-inset-top, 0px)); right: max(14px, env(safe-area-inset-right, 0px));
+    border: 0; border-radius: 999px; padding: 8px 14px; background: #23272a; color: var(--fg); font: inherit; font-size: 13px; cursor: pointer; }
+  .adclose:disabled { color: var(--muted); cursor: default; }
+  .adcard { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; background: radial-gradient(120% 80% at 50% 0%, #1d2a25, var(--sheet) 60%); animation: fade .25s ease;
+    padding: max(72px, env(safe-area-inset-top, 0px)) max(28px, env(safe-area-inset-right, 0px)) max(28px, env(safe-area-inset-bottom, 0px)) max(28px, env(safe-area-inset-left, 0px)); }
+  .adtag { margin-bottom: 18px; }
+  .adcard h2 { margin: 0 0 12px; font-size: clamp(28px, 8vw, 40px); line-height: 1.1; text-wrap: balance; }
+  .adcard p { margin: 0 0 26px; max-width: 380px; font-size: 16px; line-height: 1.5; color: #c4cbc8; }
+  .adcard .cta { max-width: 380px; padding: 17px 12px; font-size: 16px; }
+  .sheet.noanim { animation: none; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .adcard { animation: none; } }
+</style>
+
+<div class="app">
+  <div class="top">
+    Калькулятор
+    <div class="quota" id="quota">Бесплатных решений: <b id="left">2</b> из <span id="total">2</span></div>
+  </div>
+  <div class="display" aria-live="polite">
+    <div class="expr" id="expr"></div>
+    <div class="result" id="res">0</div>
+  </div>
+  <div class="keys" id="keys"></div>
+</div>
+
+<div class="overlay" id="paywall" role="dialog" aria-modal="true" aria-labelledby="pwTitle">
+  <div class="sheet">
+    <div class="grab"></div>
+    <button class="x" id="close" type="button" aria-label="Закрыть">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div class="brand">
+      <svg class="ico" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+      <span id="pwTitle">CalculatorPro™</span>
+    </div>
+    <div class="price">$99.99</div>
+    <div class="per">/месяц</div>
+    <p class="lead">Лимит бесплатных решений исчерпан.<br>Дальше — только по подписке.</p>
+    <ul class="feats">
+      <li><svg class="ico" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Неограниченное количество решений</li>
+      <li><svg class="ico" viewBox="0 0 24 24"><path d="M12 3v8M6.5 6.5a8 8 0 1 0 11 0"/></svg>Показ ответа и сохранение нервов</li>
+      <li><svg class="ico" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg>Защита от арифметических ошибок</li>
+      <li><svg class="ico" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>Без рекламы и ожидания</li>
+    </ul>
+    <div class="pay" id="payInfo" hidden>Оплатить можно по юзу <b>@username</b> в KiteGram</div>
+    <button class="cta" id="buy" type="button">Разблокировать Pro — $99.99 / мес</button>
+    <button class="restore" id="restore" type="button">Восстановить покупки</button>
+  </div>
+</div>
+
+<div class="overlay ad" id="ad" role="dialog" aria-modal="true" aria-labelledby="adTitle">
+  <button class="adclose" id="adClose" type="button" disabled>Закрыть через 3</button>
+  <div class="adcard">
+    <div class="adtag">Реклама</div>
+    <h2 id="adTitle"></h2>
+    <p id="adText"></p>
+    <button class="cta" id="adCta" type="button"></button>
+  </div>
+</div>
+
+<script>
+const FREE_LIMIT = 2;
+const keys = [
+  ['C','fn'],['⌫','fn'],['%','fn'],['÷','op'],
+  ['7'],['8'],['9'],['×','op'],
+  ['4'],['5'],['6'],['−','op'],
+  ['1'],['2'],['3'],['+','op'],
+  ['0','zero'],['.'],['=','op']
+];
+const $ = id => document.getElementById(id);
+const exprEl = $('expr'), resEl = $('res');
+let expr = '', left = FREE_LIMIT;
+try {
+  const s = localStorage.getItem('calc-left');
+  if (s !== null && Number(s) >= 0 && Number(s) <= FREE_LIMIT) left = Number(s);
+} catch (e) {}
+
+function saveLeft() { try { localStorage.setItem('calc-left', String(left)); } catch (e) {} }
+function renderQuota() {
+  $('left').textContent = left;
+  $('total').textContent = FREE_LIMIT;
+  $('quota').classList.toggle('empty', left === 0);
+}
+
+keys.forEach(([label, cls]) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'k ' + (cls || '');
+  b.textContent = label;
+  b.onclick = () => press(label);
+  $('keys').appendChild(b);
+});
+
+function render() {
+  exprEl.textContent = expr;
+  resEl.textContent = expr === '' ? '0' : expr;
+}
+
+function press(k) {
+  if (k === 'C') expr = '';
+  else if (k === '⌫') expr = expr.slice(0, -1);
+  else if (k === '=') return equals();
+  else {
+    const ops = '+−×÷%';
+    if (ops.includes(k) && (expr === '' || ops.includes(expr.slice(-1)))) {
+      if (expr === '') return;
+      expr = expr.slice(0, -1);
+    }
+    expr += k;
+  }
+  render();
+}
+
+function compute() {
+  const clean = expr.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+  if (!/^[0-9+\-*/.%() ]+$/.test(clean)) return 'Ошибка';
+  try {
+    const v = Function('"use strict"; return (' + clean + ')')();
+    if (!isFinite(v)) return 'Ошибка';
+    return String(Math.round(v * 1e10) / 1e10);
+  } catch (e) { return 'Ошибка'; }
+}
+
+function equals() {
+  if (!/[+−×÷%]/.test(expr.slice(1))) return;
+  const ans = compute();
+  if (ans === 'Ошибка') { exprEl.textContent = expr; resEl.textContent = ans; expr = ''; return; }
+  if (left > 0) {
+    const e = expr;
+    left--; saveLeft(); renderQuota();
+    showAd(() => reveal(e, ans));
+    return;
+  }
+  showPaywall();
+}
+
+function showPaywall(instant) {
+  document.querySelector('#paywall .sheet').classList.toggle('noanim', instant === true);
+  $('restore').textContent = 'Восстановить покупки';
+  $('payInfo').hidden = true;
+  $('paywall').classList.add('show');
+}
+
+$('restore').onclick = () => {
+  const r = $('restore');
+  r.textContent = 'Покупок не найдено';
+  setTimeout(() => { r.textContent = 'Восстановить покупки'; }, 2000);
+};
+$('close').onclick = () => {
+  $('paywall').classList.remove('show');
+  setTimeout(() => showPaywall(true), 80);
+};
+$('buy').onclick = () => { $('payInfo').hidden = false; };
+
+const ADS = [
+  { t: 'СуперСчёт 3000', d: 'Научим считать в уме за 5 минут. Математики в шоке от этого трюка.', b: 'Установить' },
+  { t: 'Калькулятор для калькулятора', d: 'Устал считать на калькуляторе? Наш калькулятор посчитает за него.', b: 'Узнать больше' },
+  { t: 'Здесь могла быть ваша реклама', d: 'Но она здесь есть. Оформите Pro, чтобы её убрать.', b: 'Убрать рекламу', pro: true }
+];
+let adIdx = 0, adDone = null, adTimer = null;
+
+function reveal(e, ans) {
+  exprEl.textContent = e + ' =';
+  resEl.textContent = ans;
+  expr = ans;
+}
+function showAd(done) {
+  const a = ADS[adIdx++ % ADS.length];
+  $('adTitle').textContent = a.t;
+  $('adText').textContent = a.d;
+  $('adCta').textContent = a.b;
+  $('adCta').dataset.pro = a.pro ? '1' : '';
+  adDone = done;
+  let n = 3;
+  const c = $('adClose');
+  c.disabled = true;
+  c.textContent = 'Закрыть через ' + n;
+  $('ad').classList.add('show');
+  clearInterval(adTimer);
+  adTimer = setInterval(() => {
+    n--;
+    if (n > 0) c.textContent = 'Закрыть через ' + n;
+    else { clearInterval(adTimer); c.disabled = false; c.textContent = 'Закрыть ✕'; }
+  }, 1000);
+}
+function closeAd(thenPaywall) {
+  clearInterval(adTimer);
+  $('ad').classList.remove('show');
+  const d = adDone; adDone = null;
+  if (d) d();
+  if (thenPaywall) setTimeout(showPaywall, 250);
+}
+$('adClose').onclick = () => closeAd(false);
+$('adCta').onclick = () => {
+  const btn = $('adCta');
+  if (btn.dataset.pro === '1') return closeAd(true);
+  const old = btn.textContent, msg = 'Недоступно в вашем регионе';
+  btn.textContent = msg;
+  setTimeout(() => { if (btn.textContent === msg) btn.textContent = old; }, 2000);
+};
+
+renderQuota();
+render();
+</script>
+
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(function(){});</script>
+</body>
+</html>
